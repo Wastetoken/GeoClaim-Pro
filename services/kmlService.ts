@@ -1,8 +1,6 @@
 
 import { MineLocation, LocalityType, CoordStatus } from '../types';
 
-// Using the full localities dataset as requested
-const KML_URL = 'https://pub-b382766e0cb14ca8a47adf43b31f8333.r2.dev/localities/localities_all.kml';
 
 const detectType = (name: string, desc: string): LocalityType => {
   const full = (name + desc).toLowerCase();
@@ -42,59 +40,38 @@ const detectMiningInfo = (name: string, desc: string) => {
   return { method, deposit };
 };
 
-export const fetchAndParseKml = async (): Promise<MineLocation[]> => {
-  try {
-    const response = await fetch(KML_URL);
-    if (!response.ok) throw new Error(`Fetch Failed: ${response.status}`);
-    const kmlText = await response.text();
-    const parser = new DOMParser();
-    const xmlDoc = parser.parseFromString(kmlText, 'text/xml');
-    
-    const placemarks = xmlDoc.getElementsByTagName('Placemark');
-    const locations: MineLocation[] = [];
-
-    for (let i = 0; i < placemarks.length; i++) {
-      const p = placemarks[i];
-      const name = p.getElementsByTagName('name')[0]?.textContent || `Locality ${i}`;
-      
-      // Attempt to get full description, checking for CDATA or plain text
-      let description = '';
-      const descNode = p.getElementsByTagName('description')[0];
-      if (descNode) {
-        description = descNode.textContent || descNode.innerHTML || '';
-      }
-      
-      const coordsNode = p.getElementsByTagName('coordinates')[0];
-      
-      if (coordsNode) {
-        const coordsText = coordsNode.textContent?.trim();
-        if (coordsText) {
-          // KML coordinates are typically Lng,Lat,Alt
-          const parts = coordsText.split(/\s+/)[0].split(',');
-          if (parts.length >= 2) {
-            const lng = parseFloat(parts[0]);
-            const lat = parseFloat(parts[1]);
-            
-            if (!isNaN(lat) && !isNaN(lng)) {
-              const { method, deposit } = detectMiningInfo(name, description);
-              locations.push({
-                id: `loc-all-${i}`,
-                name: name.trim(),
-                description: description.trim(),
-                coordinates: { lat, lng },
-                type: detectType(name, description),
-                status: 'direct',
-                miningMethod: method,
-                depositType: deposit
-              });
-            }
-          }
-        }
-      }
+type Cell = [number,number,number,number,number];
+type Row = [number,number,string,string];
+let catalog: Promise<Cell[]> | undefined;
+const cache = new Map<string,Row[]>();
+async function get(path:string,signal?:AbortSignal){
+  const r=await fetch('/regions/'+path,{signal});
+  if(!r.ok) throw Error('Region unavailable');
+  return r;
+}
+export async function region(map:any,signal:AbortSignal){
+  catalog ??= get('index.json').then(r=>r.json()).catch(e=>{catalog=undefined;throw e});
+  const cells=await catalog;
+  const bounds=map.getBounds().pad(.05);
+  const shift=(x:number)=>360*Math.round((bounds.getCenter().lng-x)/360);
+  const visible=cells.filter(([x,y])=>bounds.intersects([[y,x+shift(x+2)],[y+4,x+4+shift(x+2)]]));
+  const sites:MineLocation[]=[];
+  if(map.getZoom()<7 || visible.length>32) return {sites, overview:visible.map(([x,y,n,a,b])=>({n,x:a+shift(a),y:b}))};
+  await Promise.all(visible.map(async ([x,y])=>{
+    const key=x+'_'+y+'.bin';
+    let rows=cache.get(key);
+    if(!rows){
+      const r=await get(key,signal);
+      rows=await new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).json() as Row[];
+      if(cache.size>=12) cache.delete(cache.keys().next().value!);
+      cache.set(key,rows);
     }
-    return locations;
-  } catch (error) {
-    console.error('KML Processing Error:', error);
-    return [];
-  }
-};
+    rows.forEach(([lng,lat,name,description],i)=>{
+      lng+=shift(lng);
+      if(!bounds.contains([lat,lng]))return;
+      const {method,deposit}=detectMiningInfo(name,description);
+      sites.push({id:key+':'+i,name,description,coordinates:{lat,lng},type:detectType(name,description),status:'direct',miningMethod:method,depositType:deposit});
+    });
+  }));
+  return {sites,overview:[]};
+}

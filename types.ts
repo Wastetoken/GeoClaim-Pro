@@ -27,22 +27,6 @@ export interface MineLocation {
   depositType?: string;
 }
 
-export enum ChatMode {
-  NORMAL = 'Normal',
-  THINKING = 'Thinking',
-  SEARCH = 'Search',
-  MAPS = 'Maps',
-  LITE = 'Fast'
-}
-
-export interface Message {
-  role: 'user' | 'model';
-  text: string;
-  mode?: ChatMode;
-  image?: string;
-  groundingLinks?: { title: string; uri: string }[];
-}
-
 export interface KmlData {
   localities: MineLocation[];
 }

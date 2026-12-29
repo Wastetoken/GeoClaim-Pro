@@ -1,5 +1,5 @@
 
-const MINERAL_LIST_URL = 'services/Mineral-Image-List.txt'; 
+const MINERAL_LIST_URL = new URL('./Mineral-Image-List.txt', import.meta.url).href; 
 
 export class MineralService {
   private static instance: MineralService;
@@ -26,7 +26,7 @@ export class MineralService {
         // Parse "Mineral Name: URL" or "URL Mineral Name"
         const urlMatch = line.match(/(https?:\/\/[^\s]+)/);
         if (urlMatch) {
-          const url = urlMatch[0];
+          const url = urlMatch[0].replace(/,$/, '');
           const name = line.replace(url, '').replace(/[:;,]/g, '').trim().toLowerCase();
           if (name) {
             this.mineralMap.set(name, url);
@@ -43,14 +43,6 @@ export class MineralService {
   public getImageUrl(mineralName: string): string | null {
     const search = mineralName.toLowerCase().trim();
     
-    // Direct match
-    if (this.mineralMap.has(search)) return this.mineralMap.get(search)!;
-    
-    // Fuzzy sub-string match for species varieties (e.g., "Arborescent Gold" -> "Gold")
-    for (const [name, url] of this.mineralMap.entries()) {
-      if (search.includes(name) || name.includes(search)) return url;
-    }
-    
-    return null;
+    return this.mineralMap.get(search) ?? null;
   }
 }

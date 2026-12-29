@@ -1,6 +1,6 @@
 {
   "name": "GeoClaim",
-  "description": "An advanced exploration tool for historical mine locations across the United States, featuring interactive KML data, AI-powered grounding in Google Search and Maps, and generative image tools.",
+  "description": "Explore worldwide geological localities, mapped records and linked mineral references.",
   "requestFramePermissions": [
     "geolocation"
   ]

@@ -1,4 +1,6 @@
 {
+  "include": ["*.ts","*.tsx","services/*.ts"],
+  "exclude": ["dist", "node_modules"],
   "compilerOptions": {
     "target": "ES2022",
     "experimentalDecorators": true,
@@ -14,6 +16,7 @@
       "node"
     ],
     "moduleResolution": "bundler",
+    "resolveJsonModule": true,
     "isolatedModules": true,
     "moduleDetection": "force",
     "allowJs": true,
