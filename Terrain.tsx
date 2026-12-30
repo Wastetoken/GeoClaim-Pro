@@ -25,7 +25,19 @@ export default function Terrain({map,sites,close,inspect}:{map:any,sites:MineLoc
   const moving=useRef(false);
   const view=useRef({longitude:map.getCenter().lng,latitude:map.getCenter().lat,zoom:Math.min(15,Math.max(9,map.getZoom()-1)),pitch:52,bearing:-22,minZoom:6,maxZoom:16,maxPitch:72});
   const [height,setHeight]=useState<number|null>(null);
-  useEffect(()=>{setLoaded(false)},[tier,factor,surface]);
+  const coverage=React.useMemo(()=>new Map<string,{west:number,east:number,south:number,north:number}>(),[tier,factor,surface,fallback])
+  const [version,update]=useState(0)
+  const pending=useRef(0)
+  useEffect(()=>{
+    setLoaded(false)
+    return ()=>{clearTimeout(pending.current);pending.current=0}
+  },[coverage])
+  function refreshPins(){
+    if(!pending.current)pending.current=window.setTimeout(()=>{
+      pending.current=0
+      update(v=>v+1)
+    },350)
+  }
   const [showPins,togglePins]=useState(true);
   const [center,setCenter]=useState([view.current.longitude,view.current.latitude]);
   const settle=useRef<number>(0);
@@ -128,23 +140,27 @@ export default function Terrain({map,sites,close,inspect}:{map:any,sites:MineLoc
       lodStrategy:"coverage",refinementStrategy:'best-available',
       material:{ambient:.58,diffuse:.64,shininess:8,specularColor:[0,0,0]},
       texture:textures[surface],color:surface==='Relief'?[202,194,170]:[255,255,255],meshMaxError:q.error,
-      zoomOffset:tier===0?-1:0,tileSize:256,minZoom:0,maxZoom:14,maxCacheSize:q.cache,maxRequests:q.requests,
+      zoomOffset:tier===0?-2:tier===1?-1:0,tileSize:256,minZoom:0,maxZoom:14,maxCacheSize:q.cache,maxRequests:q.requests,
       loadOptions:{worker:false},operation:'terrain+draw',
-      onTileLoad:()=>{setError('')},
+      onTileLoad:(tile:any)=>{
+        if(!tile.content?.[0])return
+        coverage.set(tile.id,tile.bbox)
+        setLoaded(true)
+        refreshPins()
+      },
+      onTileUnload:(tile:any)=>{coverage.delete(tile.id);refreshPins()},
       onTileError:()=>setError('Elevation tile unavailable. Check coverage or connection.')
     } as any);
+    const bounds=Array.from(coverage.values())
+    const covered=showPins?sites.filter(({coordinates:{lng,lat}})=>bounds.some(b=>lng>=b.west&&lng<=b.east&&lat>=b.south&&lat<=b.north)):[]
     const pins=new ScatterplotLayer<MineLocation>({
-      id:'localities',data:sites,getPosition:s=>[s.coordinates.lng,s.coordinates.lat,5],
+      id:'localities',data:covered,getPosition:s=>[s.coordinates.lng,s.coordinates.lat,5],
       getFillColor:[255,179,30],getLineColor:[30,24,10],stroked:true,lineWidthMinPixels:1.5,
       radiusUnits:'pixels',visible:showPins,getRadius:4,pickable:true,extensions:[extension],terrainDrawMode:'offset',
       onClick:({object})=>{if(object){leave();inspect(object)}}
     } as any);
-    const check=window.setInterval(()=>{
-      if(terrain.isLoaded){setLoaded(true);clearInterval(check)}
-    },200)
     deck.current?.setProps({useDevicePixels:Math.min(devicePixelRatio,q.ratio),layers:loaded?[terrain,pins]:[terrain]});
-    return ()=>clearInterval(check)
-  },[ready,tier,surface,factor,sites,showPins,loaded]);
+  },[ready,tier,surface,factor,sites,showPins,loaded,version,coverage]);
   useEffect(()=>{
     if(!ready||!loaded||mode!=='Auto')return;
     const governor=new Governor(tier);
@@ -193,6 +209,6 @@ export default function Terrain({map,sites,close,inspect}:{map:any,sites:MineLoc
       <button onClick={()=>change({zoom:Math.min(16,view.current.zoom+1)})}>+</button>
       <button onClick={()=>change({zoom:Math.max(6,view.current.zoom-1)})}>−</button>
     </div>
-    <div className="readout">{backend} · {tiers[tier].label} {timing} · {error||(!loaded?'Loading elevation…':'Drag to pan · Two fingers or right-drag to rotate')}<br/>AWS Terrain Tiles · Esri & contributors · {height===null?'':height+' m at center'}</div>
+    <div className="readout">{backend} · {tiers[tier].label} {timing} · {error||(!loaded?'Loading elevation…':'Drag to pan · Two fingers or right-drag to rotate')}<br/>{coverage.size} terrain tiles · AWS · Esri & contributors · {height===null?'':height+' m at center'}</div>
   </section>
 }
