@@ -1,10 +1,11 @@
+import {Land,sma} from './Land'
 import {startArea} from './Offline';
 import History from "./History";
 import Field from './Field';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {region} from './services/kmlService';
 import {MineLocation,LocalityType} from "./types";
-import { MineralService } from './services/mineralService';
+import { Specimen, PhotoBrowser } from "./Specimen";
 import L from 'leaflet';
 import 'leaflet.markercluster';
 import DOMPurify from 'dompurify';
@@ -23,7 +24,7 @@ const OVERLAYS = {
   hillshading: { name: "World hillshade", url: "https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}", attribution: 'Esri' },
   geology: { name: "Macrostrat Geology", url: "https://tiles.macrostrat.org/carto/{z}/{x}/{y}.png", attribution: 'Macrostrat' },
   geonames: { name: "Esri place labels", url: "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", attribution: 'Esri' },
-  blm: { name: "BLM Land Status", url: "https://tiles.arcgis.com/tiles/v01bP9833re8Fv9B/arcgis/rest/services/Surface_Management_Agency/MapServer/tile/{z}/{y}/{x}", attribution: 'BLM' }
+  blm: { name: "BLM surface management", url: sma+"/tile/{z}/{y}/{x}", attribution: "BLM SMA" }
 };
 const LEGEND_ITEMS: { type: LocalityType; label: string; glyph: string; color: string }[] = [
   { type: 'mine', label: 'Mindat.org Localities', glyph: 'fa-hammer', color: '#ef4444' },
@@ -74,8 +75,8 @@ const App: React.FC = () => {
   const [locations, setLocations] = useState<MineLocation[]>([]);
   const [selected, setSelected] = useState<MineLocation | null>(null);
   const [activeBase, setActiveBase] = useState('esriSat');
-  const [activeOverlays, setActiveOverlays] = useState<Record<string, boolean>>({ geology: false, hillshading: false, blm: false, geonames: false });
-  const [overlayOpacities, setOverlayOpacities] = useState<Record<string, number>>({ geology: 0.6, hillshading: 0.6, blm: 0.6, geonames: 0.8 });
+  const [activeOverlays, setActiveOverlays] = useState<Record<string, boolean>>({ geology: false, hillshading: false, blm: false, geonames: true });
+  const [overlayOpacities, setOverlayOpacities] = useState<Record<string, number>>({ geology: 0.6, hillshading: 0.6, blm: 0.36, geonames: 0.8 });
   const [visibleCategories, setVisibleCategories] = useState<Record<string, boolean>>({
     mine: true, paleobiodb: true, geology: true, protected: true, meteorite: true, settlement: true, museum: true, other: true
   });
@@ -98,8 +99,6 @@ const App: React.FC = () => {
   const mapRef = useRef<any>(null);
   const layersRef = useRef<Record<string, any>>({});
   const clusterRef = useRef<any>(null);
-  const mineralService = MineralService.getInstance();
-  const [images,setImages]=useState(false);
   const siteMinerals = useMemo(() => {
     if (!selected) return [];
     const fragment = DOMPurify.sanitize(selected.description, { RETURN_DOM_FRAGMENT: true });
@@ -113,9 +112,8 @@ const App: React.FC = () => {
     return Array.from(materials, ([id, name]) => ({
       name,
       url: `https://www.mindat.org/min-${id}.html`,
-      imageUrl: mineralService.getImageUrl(name)
     }));
-  }, [selected, mineralService,images]);
+  }, [selected]);
   useEffect(() => {
     if (!mapRef.current) {
       const trip=startArea();
@@ -142,7 +140,7 @@ const App: React.FC = () => {
         });
       });
       clusterRef.current = L.markerClusterGroup({ 
-        maxClusterRadius: 45,
+        animate:false, maxClusterRadius: 54,
         disableClusteringAtZoom: 16
       }).addTo(mapRef.current);
     }
@@ -171,9 +169,6 @@ const App: React.FC = () => {
     map.on('moveend',refresh);refresh();
     return ()=>{request.abort();map.off('moveend',refresh)};
   },[revision,online]);
-  useEffect(()=>{
-    if(selected&&!images)mineralService.loadMineralList().then(()=>setImages(true));
-  },[selected]);
   const filtered=useMemo(()=>{
     const q=filter.trim().toLowerCase();
     return locations.filter(s=>visibleCategories[s.type]!==false && (!q||s.name.toLowerCase().includes(q)||s.description.replace(/<[^>]+>/g,' ').toLowerCase().includes(q)));
@@ -204,7 +199,7 @@ const App: React.FC = () => {
   useEffect(() => {
     if (!mapRef.current) return;
     Object.keys(BASE_LAYERS).forEach(k => {
-      if (k === activeBase) {
+      if (!terrain && k === activeBase) {
         if (!mapRef.current.hasLayer(layersRef.current[k])) {
           mapRef.current.addLayer(layersRef.current[k]);
         }
@@ -215,25 +210,32 @@ const App: React.FC = () => {
     
     Object.keys(OVERLAYS).forEach(k => {
       const layer = layersRef.current[k];
-      if (activeOverlays[k]) {
+      if (!terrain && activeOverlays[k]) {
         if (!mapRef.current.hasLayer(layer)) mapRef.current.addLayer(layer);
         layer.setOpacity(overlayOpacities[k]);
       } else {
         mapRef.current.removeLayer(layer);
       }
     });
-  }, [activeBase, activeOverlays, overlayOpacities]);
+  }, [activeBase, activeOverlays, overlayOpacities, terrain]);
   useEffect(() => {
-    if (!clusterRef.current) return;
-    clusterRef.current.clearLayers();
-    
-    const markers = filtered.map(loc => {
-      const m = L.marker([loc.coordinates.lat, loc.coordinates.lng], { icon: getLocalityIcon(loc.type) });
-      m.on('click', () => setSelected(loc));
-      return m;
-    });
-    clusterRef.current.addLayers(markers);
-  }, [filtered]);
+    if (!clusterRef.current || terrain) return;
+    const current=new Map(filtered.map(loc=>[loc.id,loc]))
+    const remove:any[]=[]
+    clusterRef.current.eachLayer((marker:any)=>{
+      const loc=current.get(marker.siteId)
+      if(loc && loc.coordinates.lng===marker.getLatLng().lng)current.delete(marker.siteId)
+      else remove.push(marker)
+    })
+    if(remove.length)clusterRef.current.removeLayers(remove)
+    const markers=Array.from(current.values(),loc=>{
+      const marker:any=L.marker([loc.coordinates.lat,loc.coordinates.lng],{icon:getLocalityIcon(loc.type)})
+      marker.siteId=loc.id
+      marker.bindTooltip(()=>{const el=document.createElement('span');el.textContent=loc.name;return el})
+      return marker.on('click',()=>setSelected(loc))
+    })
+    if(markers.length)clusterRef.current.addLayers(markers)
+  }, [filtered,terrain]);
   useEffect(()=>{if(selected){field(false);if(innerWidth<=850)setIsLegendOpen(false)}},[selected]);
   const handleOpacityChange = (key: string, val: number) => {
     setOverlayOpacities(prev => ({ ...prev, [key]: val }));
@@ -265,6 +267,7 @@ const App: React.FC = () => {
       <main className="flex-1 relative overflow-hidden">
         <div className="dock"/>
         <div id="map-container" className="absolute inset-0 z-10" />
+        {!terrain&&!selected&&<><button className="blmToggle" aria-pressed={activeOverlays.blm} onClick={()=>setActiveOverlays(v=>({...v,blm:!v.blm}))}>BLM</button>{activeOverlays.blm&&<Land map={mapRef.current}/>}</>}
         {terrain&&<React.Suspense fallback={<div className="readout">Opening terrain…</div>}><Terrain map={mapRef.current} sites={filtered} close={()=>setTerrain(false)} inspect={setSelected}/></React.Suspense>}
         <div className="status">{!online&&<b>Offline · </b>}{failed?<button onClick={()=>retry(v=>v+1)}>{online?'Retry localities':'Outside saved data'}</button>:isLoading?'Loading localities…':overview.length?'Regional totals · Zoom in to filter':filtered.length.toLocaleString()+' nearby records'} {notice&&<button onClick={()=>setNotice('')}>{notice} ×</button>}</div>
         {mapRef.current && <Field open={fieldOpen} online={online} toggle={(v:boolean)=>{field(v);if(v)setIsLegendOpen(false)}} map={mapRef} selected={selected} notify={setNotice} />}
@@ -272,7 +275,7 @@ const App: React.FC = () => {
         <div className={`categories absolute top-6 left-6 z-[100] transition-all duration-500 ${isLegendOpen ? 'w-64 opacity-100' : 'w-12 opacity-80'}`}>
           <div className="bg-slate-900/95 backdrop-blur-3xl border border-slate-800 rounded-3xl p-5 shadow-[0_20px_60px_rgba(0,0,0,0.6)]">
             <div className="flex justify-between items-center mb-5 border-b border-slate-800 pb-3">
-              <span className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-500">{isLegendOpen ? 'Data Categories' : ''}</span>
+              <span className="text-[10px] font-black uppercase tracking-[0.3em] text-slate-500">{isLegendOpen ? 'Map filters' : ''}</span>
               <button aria-label="Filters" aria-expanded={isLegendOpen} onClick={() => {field(false);setIsLegendOpen(!isLegendOpen)}} className="text-amber-500 hover:scale-125 transition-transform">
                 <i className={`fa-solid ${isLegendOpen ? 'fa-minus' : 'fa-list-ul'}`}></i>
               </button>
@@ -280,6 +283,7 @@ const App: React.FC = () => {
             {isLegendOpen && (
               <div className="space-y-3.5 max-h-[60vh] overflow-y-auto custom-scrollbar pr-2">
               <input aria-label="Filter records" className="filter" placeholder="Mineral or site in view" disabled={!!overview.length} value={filter} onChange={e=>setFilter(e.target.value)}/>
+              <PhotoBrowser/>
                 {LEGEND_ITEMS.map(l => (
                   <button key={l.type} onClick={() => toggleCategory(l.type)} className={`flex items-center gap-4 group w-full text-left transition-all ${visibleCategories[l.type] !== false ? 'opacity-100' : 'opacity-30 grayscale'}`}>
                     <div className="w-6 h-6 flex items-center justify-center rounded-lg shadow-xl" style={{ backgroundColor: l.color }}>
@@ -343,35 +347,15 @@ const App: React.FC = () => {
                           <i className="fa-solid fa-gem text-amber-500"></i> Materials listed by Mindat
                         </h3>
                       </div>
-                      <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
+                      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                         {siteMinerals.length === 0 ? <p className="col-span-full text-slate-400">No linked materials in this record.</p> :
-                          siteMinerals.map((m, i) => (
-                            <div key={i} className="bg-slate-950 rounded-[2.5rem] border border-slate-800 overflow-hidden group hover:border-amber-500 transition-all shadow-2xl flex flex-col hover:-translate-y-2 duration-500">
-                              <div className="h-44 bg-slate-900 flex items-center justify-center relative overflow-hidden shrink-0">
-                                {m.imageUrl ? (
-                                  <img loading="lazy" src={m.imageUrl} alt={m.name} className="w-full h-full object-cover opacity-90 group-hover:opacity-100 group-hover:scale-110 transition-all duration-1000" />
-                                ) : (
-                                  <div className="flex flex-col items-center gap-3 text-slate-800 opacity-40">
-                                    <i className="fa-solid fa-microscope text-5xl"></i>
-                                    <span className="text-[9px] font-black uppercase tracking-widest">No Image</span>
-                                  </div>
-                                )}
-                                <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-transparent to-transparent"></div>
-                                <div className="absolute bottom-4 left-5 right-5">
-                                  <h4 className="text-[12px] font-black uppercase text-amber-500 truncate drop-shadow-md">{m.name}</h4>
-                                </div>
-                              </div>
-                              <div className="p-6 flex-1">
-                                <a href={m.url} target="_blank" rel="noopener noreferrer" className="text-amber-400 underline">View on Mindat</a>
-                              </div>
-                            </div>
-                          ))
-                        }
+                          siteMinerals.map(m=><Specimen key={m.url} {...m}/>)}
                       </div>
                     </div>
                   </div>
                   <div className="w-full lg:w-96 space-y-8 shrink-0">
                     <button disabled={!online} className="gold" onClick={()=>{mapRef.current.setView(selected.coordinates,13);setSelected(null);setTerrain(true)}}>Explore in 3D</button>
+                    <Land map={mapRef.current} point={selected.coordinates}/>
                     <ElevationWidget lat={selected.coordinates.lat} lng={selected.coordinates.lng} />
                     <div className="bg-slate-950 p-8 rounded-[2.5rem] border border-slate-800 space-y-6 shadow-inner">
                       <div className="flex justify-between items-center text-[11px] font-black text-slate-600 uppercase border-b border-slate-800 pb-4 tracking-widest">

@@ -86,3 +86,31 @@
 }
 @media(max-width:440px){.fieldApp>header>div:first-child{display:none}.fieldApp>header form{margin-left:0}.fieldApp .dock~button i{display:none}}
 @media(max-height:510px) and (orientation:landscape){.fieldApp>header{height:50px}.fieldApp .tray{max-height:54px;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap}.fieldApp .status{bottom:calc(var(--dock) + 15px);left:35%}.fieldApp .readout{font-size:10px;padding:4px 8px}}
+.specimen{min-width:0;overflow:hidden;background:#121f32;border:1px solid #34445a;border-radius:14px;color:#bed0e2;font:12px/1.4 system-ui;text-align:center}
+.specimen>div{display:grid;place-items:center;aspect-ratio:1.35;background:#09121d}
+.specimen img{width:100%;height:100%;object-fit:cover;aspect-ratio:1.35}
+.specimen h4{font-size:16px;font-weight:700;color:#ffcb71;padding:9px 2px;overflow-wrap:anywhere}
+.specimen footer{display:flex;align-items:center;justify-content:space-between}
+.specimen button{min-width:38px;min-height:44px;font-size:23px;color:white}
+.specimen a:hover{text-decoration:underline}
+.fieldApp .marker-cluster div{background:#122538;color:white;font-weight:bold}
+.fieldApp .marker-cluster{background:#eeb55cbf}
+.fieldApp .leaflet-tooltip{font:600 13px system-ui;padding:8px;border-radius:8px}
+.land,.blmToggle{background:#101d30f5;color:white;border:1px solid #4b6683;padding:12px;border-radius:12px;font:14px/1.5 system-ui}
+.land summary,.land a,.land strong,.blmToggle{cursor:pointer;color:#ffcb71;font-weight:700}
+.land p{padding-block:4px}.land small{color:#d2dbea}
+.blmToggle,.landFloat{position:absolute;z-index:195}
+.blmToggle{top:237px;right:12px;min-width:54px}
+.blmToggle[aria-pressed=true]{background:#ffc054;color:#102034}
+.landFloat{bottom:80px;left:14px;width:min(330px,calc(100% - 88px));max-height:32vh;overflow:auto}
+@media(max-width:850px){.blmToggle{top:10px;right:10px}.landFloat{bottom:calc(var(--dock) + 104px);font-size:13px}}
+dialog.library{background:#101c2f;color:#eff6ff;width:min(96vw,970px);max-height:90dvh;border-radius:18px;padding:0 16px 16px;margin:auto;overflow:auto}
+.library::backdrop{background:#061123bb}
+.library header{position:sticky;top:0;display:flex;align-items:center;gap:12px;padding:12px 0;background:#101c2f;z-index:1}
+.library input{flex:1;min-width:0;background:#203550;border-radius:9px;padding:12px;font-size:16px}
+.library p{font-size:14px;color:#d4dfef;margin:6px 0 16px}
+.library h4{text-transform:capitalize}
+.fieldApp .siteSheet .text-slate-600,.fieldApp .siteSheet .text-slate-500{color:#b1c1d4}
+.fieldApp .siteSheet .space-y-10>*+*{margin-top:16px}
+.fieldApp .siteSheet .space-y-8>*+*{margin-top:12px}
+.fieldApp .siteSheet .p-8{padding:16px;border-radius:16px}

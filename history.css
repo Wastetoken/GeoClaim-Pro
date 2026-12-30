@@ -21,3 +21,12 @@
 .history .entry{display:grid;gap:12px}
 .field{z-index:330!important}
 @media(max-width:600px){.history{padding-inline:14px}.history header{font-size:14px}.histrow{gap:6px}.sheetControl{bottom:85px}.histOpen{top:65px}}
+.history .tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.history .tabs button{padding:10px 2px;font-size:13px}
+.history .cover{float:right;width:68px;max-height:100px;object-fit:contain;margin:10px}
+.history article{display:flow-root;border:1px solid #354357;background:#142338;border-radius:14px;padding:16px;margin-bottom:14px}
+.history article h2 a{font:600 19px/1.28 Georgia,serif;text-decoration:none;color:white}
+.history article p{font:14px/1.45 system-ui}
+.history input[type=search]{font-size:16px!important;width:100%}
+.history form.histrow button{background:#ffc158;color:#101b2b;font-weight:700}
+@media(max-width:570px){.history .tabs{grid-template-columns:repeat(3,1fr)}.history form.histrow input[type=search]{flex-basis:100%}}

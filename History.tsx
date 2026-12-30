@@ -27,21 +27,23 @@ function Reader({item,back}:{item:RecordItem,back:()=>void}){
  {item.ocr&&<details><summary>Full page OCR · may contain errors</summary><pre>{highlight(text,term)}</pre></details>}</>
 }
 export default function History({map,selected,closeSite}:{map:any,selected:any,closeSite:()=>void}){
- const [open,show]=useState(false),[tab,choose]=useState('Collection'),[q,query]=useState(''),[state,region]=useState(''),[src,source]=useState('Papers');
+ const [open,show]=useState(false),[tab,choose]=useState('Collection'),[q,query]=useState(''),[state,region]=useState(''),[src,source]=useState('Books');
  const [until,cut]=useState(year),[local,fill]=useState<RecordItem[]>([]),[live,receive]=useState<RecordItem[]>([]);
  const [stories,books]=useState<RecordItem[]>([]);
  const [saved,store]=useState<RecordItem[]>(()=>{try{return JSON.parse(localStorage.getItem(key)||'[]')}catch{return []}});
  const [reader,read]=useState<RecordItem|null>(null),[msg,say]=useState(''),[markers,pins]=useState(false);
  const [caps,capitals]=useState<any>({}),[sheets,rows]=useState<any[]>([]),[sheet,apply]=useState<any>(null),[opacity,fade]=useState(.75);
  const [point,at]=useState<any>(null),[area,limit]=useState(false),[fault,warn]=useState(false);
+ const [count,more]=useState(20);
+ useEffect(()=>more(20),[q,state,tab,until,area]);
  const serial=useRef(0);
  useEffect(()=>{
   if(!open||local.length)return;
-  Promise.all(['districts','states','maps','sanborn','lore'].map(n=>fetch('/history/'+n+'.json').then(r=>r.json()))).then(([a,b,c,d,e])=>{books(e);fill([...a,...b,...d]);capitals(c)}).catch(()=>say('Local archive could not load.'));
+  Promise.all(['districts','publications','maps','sanborn','lore'].map(n=>fetch('/history/'+n+'.json').then(r=>r.json()))).then(([a,b,c,d,e])=>{books(e);fill([...a,...d,...b]);capitals(c)}).catch(()=>say('Local archive could not load.'));
  },[open]);
  function begin(){
   show(true);read(null);say('');at(selected?.coordinates||map.current.getCenter());
-  if(selected){query(selected.name.split(',')[0]);choose('Search');region('');receive([])}
+  if(selected){query(selected.name.split(',')[0]);choose('Search');region(Object.keys(states).find(k=>selected.name.includes(states[k]))||'');receive([])}
  }
  function move(p:any){
   closeSite();map.current.setView([p.lat,p.lng],13);show(false);
@@ -86,35 +88,47 @@ export default function History({map,selected,closeSite}:{map:any,selected:any,c
  useEffect(()=>{if(sheet)map.current.eachLayer((l:any)=>{if(l instanceof L.ImageOverlay)l.setOpacity(opacity)})},[opacity]);
  async function load(topo=false){
   const id=++serial.current;
-  if(!topo&&q.trim().length<2)return say('Enter a place or keyword.');
+  const search=q.trim()||(src==='Papers'?'mining':(states[state]||'United States')+' mining');
   say('Searching…');receive([]);rows([]);
   const params=new URLSearchParams({geometry:point.lng+','+point.lat,geometryType:'esriGeometryPoint',inSR:'4326',spatialRel:'esriSpatialRelIntersects',outFields:'OBJECTID,Map_Name,Year,Map_Scale,State',returnGeometry:'false',returnFootprints:'false',f:'json'});
   try{
-   const response=await fetch(topo?base+'/query?'+params:'/api/history?'+new URLSearchParams({q,src,state}));
+   const response=await fetch(topo?base+'/query?'+params:'/api/history?'+new URLSearchParams({q:search,src,state}));
    if(!response.ok)throw Error();
    const d=await response.json();if(id!==serial.current)return;
    const records=topo?d.features.map((r:any)=>r.attributes):d;
    if(!Array.isArray(records))throw Error();
    if(topo)rows(records);else receive(records);say(records.length?'':'No records returned. Try another term.');
-  }catch{if(id===serial.current)say(topo?'Sheet service unavailable. Try a capital below.':'Catalog unavailable. Use start.py or try the direct archive links.')}
+  }catch{if(id===serial.current)say(topo?'Sheet service unavailable. Try a capital below.':'Live archive unavailable. Indexed matches are still shown.')}
  }
  const term=encodeURIComponent(q.trim()||states[state]||'mining');
  const links={'Chronicling America':'https://www.loc.gov/collections/chronicling-america/?dl=page&q=','USGS publications':'https://pubs.usgs.gov/search?q=','National Archives':'https://catalog.archives.gov/search?q=','Internet Archive':'https://archive.org/search?query=','Sanborn maps':'https://www.loc.gov/collections/sanborn-maps/?q=','Historic photographs':'https://www.loc.gov/photos/?q=','Life histories':'https://www.loc.gov/collections/federal-writers-project/?q=','Smithsonian':'https://www.si.edu/search?edan_q=','State & local collections':'https://dp.la/search?q=','David Rumsey maps':'https://www.davidrumsey.com/luna/servlet/view/search?q='};
- const items=(tab==='Search'?live:tab==='Saved'?saved:tab==='Lore'?[...lore,...stories]:local).filter(r=>(!r.date||!parseInt(r.date)||parseInt(r.date)<=until)&&(tab==='Search'||((!state||r.state===state||r.tags?.includes(state))&&(!area||r.lat!=null&&map.current.distance(point,[r.lat,r.lng])<80000)&&[r.area,r.excerpt,r.title,r.source,r.term,r.body].join(' ').toLowerCase().includes(q.trim().toLowerCase())))).sort((a,b)=>a.date.localeCompare(b.date));
+ const items=React.useMemo(()=>{
+  if(!open)return []
+  const matches=(r:RecordItem)=>!r.date||!parseInt(r.date)||parseInt(r.date)<=until
+  const source=tab==='Saved'?saved:tab==='Lore'?[...lore,...stories]:local
+  const words=q.trim().toLowerCase().split(/\s+/)
+  const indexed=source.filter(r=>{
+    if(!matches(r)||state&&r.state!==state&&!r.tags?.includes(state))return false
+    if(area&&(r.lat==null||map.current.distance(point,[r.lat,r.lng])>=80000))return false
+    const text=[r.area,r.excerpt,r.title,r.source,r.term,r.body].join(' ').toLowerCase()
+    return words.every(w=>text.includes(w))
+  }).sort((a,b)=>Number(b.lat!=null)-Number(a.lat!=null)||a.date.localeCompare(b.date))
+  return tab==='Search'?[...live.filter(matches),...indexed]:indexed
+ },[open,local,live,saved,stories,q,state,until,area,point,tab])
  return <>
  <button aria-label="History" className="histOpen" onClick={begin}><i className="fa-solid fa-landmark"/> History</button>
  {sheet&&<div className="sheetControl">{fault?'Sheet unavailable':(sheet.Year||'Undated')+' · '+sheet.Map_Name} <input aria-label="Map opacity" type="range" min="0" max="1" step=".05" value={opacity} onChange={e=>fade(+e.target.value)}/><button onClick={()=>apply(null)}>Remove</button></div>}
  {open&&<div className="histMask" onClick={()=>show(false)}><section role="dialog" aria-label="Historical research" className="history" onClick={e=>e.stopPropagation()}>
- <header><strong>GeoClaim / Historical research</strong><button onClick={()=>show(false)}>Close ×</button></header>
+ <header><strong>Historical research</strong><button onClick={()=>show(false)}>Close ×</button></header>
  {reader?<Reader item={reader} back={()=>read(null)}/>:<>
- <div className="histrow">{['Collection','Search','Topo maps','Lore','Saved','Add'].map(t=><button key={t} aria-pressed={t===tab} onClick={()=>{serial.current++;choose(t);say('');query('');receive([]);rows([]);limit(false)}}>{t}</button>)}</div>
+ <div className="histrow tabs">{['Collection','Search','Topo maps','Lore','Saved','Add'].map(t=><button key={t} aria-pressed={t===tab} onClick={()=>{serial.current++;choose(t);say('');if(t!=='Search')query('');receive([]);rows([]);limit(false)}}>{t}</button>)}</div>
  <div className="histrow"><select aria-label="State" value={state} onChange={e=>{region(e.target.value);rows([]);receive([]);say('');serial.current++}}><option value="">All states + DC</option>{Object.entries(states).map(([code,name])=><option key={code} value={code}>{name}</option>)}</select>
  <label><input type="checkbox" checked={markers} onChange={()=>pins(!markers)}/> History pins</label></div>
  {tab!=='Add'&&<label className="histrow">Through {until}<input aria-label="Through year" type="range" min="1750" max={year} value={until} onChange={e=>cut(+e.target.value)}/><button onClick={()=>cut(year)}>All years</button></label>}
  {tab==='Search'&&<><select aria-label="Catalog" value={src} onChange={e=>{serial.current++;source(e.target.value);receive([]);say('')}}>{['Papers','Photos','Maps','Oral histories','Books','Regional'].map((s,i)=><option key={s} value={s}>{['Chronicling America','Library of Congress photos','Library of Congress maps','Federal Writers’ Project','Internet Archive texts','Nebraska Newspapers'][i]}</option>)}</select>
- <p>{src==='Papers'?'State filters publication location.':'Search all regions. Include the state in your query.'} Year filters the returned sample. Search terms go to the chosen provider.</p></>}
- {!['Topo maps','Add'].includes(tab)&&<form className="histrow" onSubmit={e=>{e.preventDefault();if(tab==='Search')load()}}><input type="search" placeholder="Place, mine or keyword" value={q} onChange={e=>{query(e.target.value);if(tab==='Search'){serial.current++;receive([]);say('')}}}/>{tab==='Search'?<button>Search archive</button>:<label><input type="checkbox" checked={area} onChange={()=>limit(!area)}/> Within 80 km</label>}</form>}
- {tab==='Collection'&&<p>State samples are mentions in Nebraska newspapers. They can be unrelated to mining. District pins mark towns. OCR may contain errors. Undated records stay visible.</p>}
+ <p>{src==='Papers'?'State filters publication location.':'State filters the index. Live keyword searches are nationwide.'} Year filters the returned sample. Search terms go to the chosen provider.</p></>}
+ {!['Topo maps','Add'].includes(tab)&&<form className="histrow" onSubmit={e=>{e.preventDefault();if(tab==='Search')load()}}><input type="search" placeholder="Filter by district, mine or mineral" value={q} onChange={e=>{query(e.target.value);if(tab==='Search'){serial.current++;receive([]);say('')}}}/>{tab==='Search'?<button>Search live</button>:<label><input type="checkbox" checked={area} onChange={()=>limit(!area)}/> Within 80 km</label>}</form>}
+ {tab==='Collection'&&<p>District clippings and maps first, then historical publications by state. Pins indicate towns. Check scans against OCR.</p>}
  {tab==='Lore'&&<p>Includes 265 selections from Skinner’s historic anthology. State filters include text mentions and may match namesakes. These retellings contain period stereotypes. Only the three modern source summaries have area pins.</p>}
  {tab==='Saved'&&<button onClick={()=>{const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(saved,null,2)],{type:'application/json'}));link.download='GeoClaim-research.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000)}}>Export saved records</button>}
  {msg&&<p role="status">{msg}</p>}
@@ -123,11 +137,12 @@ export default function History({map,selected,closeSite}:{map:any,selected:any,c
  <p>USGS Historical Topographic Map Collection · {point.lat.toFixed(4)}, {point.lng.toFixed(4)}. Choose a sheet to overlay in 2D. Older scans may be misaligned.</p>
  <div className="histrow"><button onClick={()=>load(true)}>Find sheets here</button>{caps[state]&&<button onClick={()=>{serial.current++;at(caps[state]);rows(caps[state].rows);say('')}}>Browse {caps[state].name}</button>}<a href="https://livingatlas.arcgis.com/topoexplorer/" target="_blank" rel="noreferrer">Topo explorer ↗</a></div>
  {sheets.filter(s=>!s.Year||s.Year<=until).sort((a,b)=>a.Year-b.Year).map(s=><button key={s.OBJECTID} className="sheet" onClick={()=>{move(point);apply(s)}}>{s.Year||'Undated'} · {s.Map_Name} · 1:{s.Map_Scale} · #{s.OBJECTID}</button>)}</>:<>
- <p>{items.length} records · oldest first</p>
- {items.map((r,i)=><article key={i}><small>{r.kind} · {r.date||'Undated'} · {r.area||r.state||r.source}</small><h2>{r.title}</h2><p>…{highlight(r.excerpt,r.term)}…</p><small>{r.source} {r.language}</small>
+ <p>{items.length} results · {tab==='Search'?'Live matches first, then local index':'Mapped records first'}</p>
+ {items.slice(0,count).map((r,i)=><article key={i}><small>{r.kind} · {r.date||'Undated'} · {r.area||r.state||r.source}</small>{r.source==='Internet Archive'&&<img loading="lazy" alt="" className="cover" src={'https://archive.org/services/img/'+r.url.split('/').pop()} onError={e=>e.currentTarget.hidden=true}/>}<h2><a href={r.url} target="_blank" rel="noreferrer">{r.title}</a></h2><p>{highlight(r.excerpt,r.term)}</p><small>{r.source} {r.language}</small>
  <div className="histrow"><button onClick={()=>read(r)}>{r.pdf||r.image?'View scan':'Read'}</button><a target="_blank" rel="noreferrer" href={r.url}>Source ↗</a>
  {r.lat!=null&&<button onClick={()=>move(r)}>Locate</button>}
  {tab==='Saved'?<button onClick={()=>save(saved.filter(s=>s!==r))}>Remove</button>:<button disabled={saved.some(s=>s.url===r.url&&s.title===r.title)} onClick={()=>save([...saved,r])}>{saved.some(s=>s.url===r.url&&s.title===r.title)?'Saved':'Save'}</button>}</div></article>)}
+ {items.length>count&&<button onClick={()=>more(count+20)}>Show more</button>}
  {tab==='Search'&&<div className="histrow">{Object.entries(links).map(([name,prefix])=><a key={name} href={prefix+term+(state&&name==='Chronicling America'?'&fa=location_state:'+encodeURIComponent(states[state].toLowerCase()):'')} target="_blank" rel="noreferrer">{name} ↗</a>)}</div>}</>}
  </>}
  </section></div>}

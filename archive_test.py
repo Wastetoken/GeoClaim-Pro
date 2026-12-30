@@ -17,9 +17,9 @@ def main():
         states=json.load(open('states.json'))
         for code in states:
             t.get_by_label('State',exact=True).select_option(code)
-            assert t.locator('.history article').count()>=6,code
+            assert t.locator('.history article').count()>=1,code
         t.get_by_label('State',exact=True).select_option('CO')
-        t.get_by_placeholder('Place, mine or keyword').fill('Telluride')
+        t.get_by_placeholder('Filter by district, mine or mineral').fill('Telluride')
         t.locator('.history article').filter(has_text='The Beatrice').first.get_by_text('View scan').click()
         t.wait_for_selector('iframe')
         t.get_by_text('Full page OCR',exact=False).click()

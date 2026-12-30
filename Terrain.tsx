@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Deck,MapView} from '@deck.gl/core';
+import {Deck,MapView,LightingEffect,AmbientLight,DirectionalLight} from '@deck.gl/core';
 import {TerrainLayer} from '@deck.gl/geo-layers';
 import {ScatterplotLayer} from '@deck.gl/layers';
 import {_TerrainExtension} from '@deck.gl/extensions';
@@ -19,8 +19,11 @@ export default function Terrain({map,sites,close,inspect}:{map:any,sites:MineLoc
   const [surface,setSurface]=useState<keyof typeof textures>('Satellite'),[factor,setFactor]=useState(1);
   const [ready,setReady]=useState(false),[loaded,setLoaded]=useState(false);
   const [fallback,setFallback]=useState(false),[timing,setTiming]=useState('');
+  const [sun,light]=useState(315)
+  const [controls,expand]=useState(false)
+  const [orbit,spin]=useState(false)
   const moving=useRef(false);
-  const view=useRef({longitude:map.getCenter().lng,latitude:map.getCenter().lat,zoom:Math.min(12,Math.max(9,map.getZoom()-1)),pitch:50,bearing:-22,minZoom:6,maxZoom:14,maxPitch:70});
+  const view=useRef({longitude:map.getCenter().lng,latitude:map.getCenter().lat,zoom:Math.min(15,Math.max(9,map.getZoom()-1)),pitch:52,bearing:-22,minZoom:6,maxZoom:16,maxPitch:72});
   const [height,setHeight]=useState<number|null>(null);
   useEffect(()=>{setLoaded(false)},[tier,factor,surface]);
   const [showPins,togglePins]=useState(true);
@@ -57,6 +60,26 @@ export default function Terrain({map,sites,close,inspect}:{map:any,sites:MineLoc
     img.src='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/11/'+((Math.floor(u)%2048+2048)%2048)+'/'+Math.floor(v)+'.png';
     return ()=>{img.onload=img.onerror=null};
   },[ready,center,factor]);
+  useEffect(()=>{
+    if(!ready)return
+    const a=sun*Math.PI/180
+    const effect=new LightingEffect({
+      ambient:new AmbientLight({intensity:0.95,color:[224,237,255]}),
+      sunlight:new DirectionalLight({intensity:1.75,color:[255,243,217],direction:[-Math.sin(a),-Math.cos(a),-.72]})
+    })
+    deck.current?.setProps({effects:[effect]})
+  },[sun,ready])
+  useEffect(()=>{
+    if(!orbit||!ready)return
+    let id=0,last=performance.now()
+    const frame=(now:number)=>{
+      if(!document.hidden&&!moving.current)change({bearing:(view.current.bearing+Math.min(60,now-last)*.006)%360})
+      last=now
+      id=requestAnimationFrame(frame)
+    }
+    id=requestAnimationFrame(frame)
+    return ()=>cancelAnimationFrame(id)
+  },[orbit,ready])
   function switchBackend(){
     setReady(false);setLoaded(false);setBackend('Starting WebGL2');setError('');setFallback(true);
   }
@@ -102,10 +125,12 @@ export default function Terrain({map,sites,close,inspect}:{map:any,sites:MineLoc
       id:'relief-'+surface+'-'+factor+'-'+tier,
       elevationData:'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
       elevationDecoder:{rScaler:256*factor,gScaler:factor,bScaler:factor/256,offset:-32768*factor},
-      texture:textures[surface],color:[182,193,177],meshMaxError:q.error,
+      lodStrategy:"coverage",refinementStrategy:'best-available',
+      material:{ambient:.58,diffuse:.64,shininess:8,specularColor:[0,0,0]},
+      texture:textures[surface],color:surface==='Relief'?[202,194,170]:[255,255,255],meshMaxError:q.error,
       zoomOffset:tier===0?-1:0,tileSize:256,minZoom:0,maxZoom:14,maxCacheSize:q.cache,maxRequests:q.requests,
       loadOptions:{worker:false},operation:'terrain+draw',
-      onTileLoad:()=>{setLoaded(true);setError('')},
+      onTileLoad:()=>{setError('')},
       onTileError:()=>setError('Elevation tile unavailable. Check coverage or connection.')
     } as any);
     const pins=new ScatterplotLayer<MineLocation>({
@@ -114,7 +139,11 @@ export default function Terrain({map,sites,close,inspect}:{map:any,sites:MineLoc
       radiusUnits:'pixels',visible:showPins,getRadius:4,pickable:true,extensions:[extension],terrainDrawMode:'offset',
       onClick:({object})=>{if(object){leave();inspect(object)}}
     } as any);
+    const check=window.setInterval(()=>{
+      if(terrain.isLoaded){setLoaded(true);clearInterval(check)}
+    },200)
     deck.current?.setProps({useDevicePixels:Math.min(devicePixelRatio,q.ratio),layers:loaded?[terrain,pins]:[terrain]});
+    return ()=>clearInterval(check)
   },[ready,tier,surface,factor,sites,showPins,loaded]);
   useEffect(()=>{
     if(!ready||!loaded||mode!=='Auto')return;
@@ -148,16 +177,22 @@ export default function Terrain({map,sites,close,inspect}:{map:any,sites:MineLoc
     <div ref={host} className="absolute inset-0"/>
     <div className="tray">
       <button onClick={leave}>← 2D map</button>
+      <button aria-pressed={orbit} onClick={()=>spin(!orbit)}>{orbit?'Stop orbit':'Orbit'}</button>
+      <button onClick={()=>change({bearing:0})}>North ↑</button>
+      <button onClick={()=>expand(!controls)} aria-expanded={controls}>Terrain settings</button>
+      {controls&&<>
+      <label>Sun {sun}° <input type="range" min="0" max="360" step="5" value={sun} onChange={e=>light(+e.target.value)}/></label>
       {!fallback&&backend==='WebGPU'&&<button onClick={switchBackend}>Use WebGL2</button>}
       <select aria-label="Surface"  value={surface} onChange={e=>setSurface(e.target.value as keyof typeof textures)}>{Object.keys(textures).map(t=><option key={t}>{t}</option>)}</select>
       <select aria-label="Quality" value={mode} onChange={e=>{setMode(e.target.value);setTiming('');setTier(e.target.value==='Auto'?initialTier():tiers.findIndex(t=>t.label===e.target.value))}}>{['Auto',...tiers.map(t=>t.label)].map(t=><option key={t}>{t}</option>)}</select>
       <label>Height ×{factor} <input aria-label="Height" type="range" min="1" max="3" step=".5" value={factor} onChange={e=>setFactor(+e.target.value)}/></label>
       <button onClick={()=>togglePins(!showPins)}>{showPins?'Hide pins':'Show pins'}</button>
+      </>}
       <button onClick={()=>change({bearing:view.current.bearing+30})}>Rotate</button>
       <button onClick={()=>change({pitch:view.current.pitch>55?20:view.current.pitch+15})}>Tilt</button>
-      <button onClick={()=>change({zoom:Math.min(14,view.current.zoom+1)})}>+</button>
+      <button onClick={()=>change({zoom:Math.min(16,view.current.zoom+1)})}>+</button>
       <button onClick={()=>change({zoom:Math.max(6,view.current.zoom-1)})}>−</button>
     </div>
-    <div className="readout">{backend} · {tiers[tier].label} {timing} · {error||(!loaded?'Loading elevation…':'Drag to pan · Right-drag to orbit')}<br/>AWS Terrain Tiles · Esri & contributors · {height===null?'':height+' m at center'}</div>
+    <div className="readout">{backend} · {tiers[tier].label} {timing} · {error||(!loaded?'Loading elevation…':'Drag to pan · Two fingers or right-drag to rotate')}<br/>AWS Terrain Tiles · Esri & contributors · {height===null?'':height+' m at center'}</div>
   </section>
 }

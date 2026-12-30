@@ -1,48 +1,11 @@
-
-const MINERAL_LIST_URL = new URL('./Mineral-Image-List.txt', import.meta.url).href; 
-
-export class MineralService {
-  private static instance: MineralService;
-  private mineralMap: Map<string, string> = new Map();
-  private isLoaded: boolean = false;
-
-  private constructor() {}
-
-  public static getInstance(): MineralService {
-    if (!MineralService.instance) MineralService.instance = new MineralService();
-    return MineralService.instance;
-  }
-
-  public async loadMineralList(): Promise<void> {
-    if (this.isLoaded) return;
-    try {
-      const response = await fetch(MINERAL_LIST_URL);
-      if (!response.ok) throw new Error('Mineral catalog sync failed');
-      const text = await response.text();
-      const lines = text.split(/\r?\n/);
-      
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        // Parse "Mineral Name: URL" or "URL Mineral Name"
-        const urlMatch = line.match(/(https?:\/\/[^\s]+)/);
-        if (urlMatch) {
-          const url = urlMatch[0].replace(/,$/, '');
-          const name = line.replace(url, '').replace(/[:;,]/g, '').trim().toLowerCase();
-          if (name) {
-            this.mineralMap.set(name, url);
-          }
-        }
-      }
-      this.isLoaded = true;
-      console.log(`Geospatial Image Registry loaded: ${this.mineralMap.size} specimens.`);
-    } catch (error) {
-      console.error('Mineral List Loading Error:', error);
-    }
-  }
-
-  public getImageUrl(mineralName: string): string | null {
-    const search = mineralName.toLowerCase().trim();
-    
-    return this.mineralMap.get(search) ?? null;
-  }
+const cache=new Map<number,Promise<Record<string,string[]>>>()
+export async function catalog(name:string){
+ const key=name.trim().toLowerCase()
+ const id=Array.from(key).reduce((n,c)=>(n*31+c.charCodeAt(0))%256,0)
+ if(!cache.has(id))cache.set(id,fetch('/photos/'+id+'.json').then(r=>{
+   if(!r.ok)throw Error()
+   return r.json()
+ }).catch(()=>{cache.delete(id);throw Error()}))
+ const part=await cache.get(id)!
+ return Object.hasOwn(part,key)?part[key]:[]
 }

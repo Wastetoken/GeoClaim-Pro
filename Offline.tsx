@@ -68,7 +68,7 @@ export default function Offline({map,close,online}:{map:any,close:()=>void,onlin
   try{
    const cache=await caches.open(storage);
    if(history){
-    for(const file of ['districts','states','maps','lore','sanborn'])await putFile(cache,'/history/'+file+'.json');
+    for(const file of ['districts','publications','maps','lore','sanborn'])await putFile(cache,'/history/'+file+'.json');
     const entries=await (await cache.match('/history/districts.json'))!.json();
     for(const [i,r] of entries.entries()){
       say('Saving newspaper '+(i+1)+' of '+entries.length);await putFile(cache,r.ocr);await putFile(cache,r.pdf);
